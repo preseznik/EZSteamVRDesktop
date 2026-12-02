@@ -74,6 +74,8 @@ namespace {
 
 std::wstring IniPath() { return ExeDir() + L"\\EZSteamVRDesktop.ini"; }
 
+const wchar_t* const kShortcutKeys[kActionCount] = {L"open_settings", L"recenter", L"show_hide"};
+
 float ReadFloat(const std::wstring& ini, const wchar_t* key, float def, float lo, float hi) {
     wchar_t buf[64];
     GetPrivateProfileStringW(L"overlay", key, L"", buf, 64, ini.c_str());
@@ -98,6 +100,8 @@ void SaveSettings(const Settings& st) {
     put(L"curvature", L"%.2f", static_cast<double>(st.curvature));
     put(L"height", L"%.2f", static_cast<double>(st.height));
     put(L"show_during_games", L"%d", st.showDuringGames ? 1 : 0);
+    for (int i = 0; i < kActionCount; ++i)
+        WritePrivateProfileStringW(L"shortcuts", kShortcutKeys[i], BindingToString(st.shortcuts[i]).c_str(), ini.c_str());
     Log("Saved settings: monitor=%d distance=%.2f width=%.2f curvature=%.2f height=%.2f show_during_games=%d",
         st.monitor, st.distance, st.width, st.curvature, st.height, st.showDuringGames ? 1 : 0);
 }
@@ -112,6 +116,13 @@ Settings LoadSettings() {
     st.curvature = ReadFloat(ini, L"curvature", st.curvature, 0.0f, 1.0f);
     st.height = ReadFloat(ini, L"height", st.height, -3.0f, 3.0f);
     st.showDuringGames = GetPrivateProfileIntW(L"overlay", L"show_during_games", 0, ini.c_str()) != 0;
+    for (int i = 0; i < kActionCount; ++i) {
+        wchar_t buf[512];
+        GetPrivateProfileStringW(L"shortcuts", kShortcutKeys[i], L"", buf, 512, ini.c_str());
+        if (buf[0] && !BindingFromString(buf, &st.shortcuts[i]))
+            Log("Unreadable shortcut %s=%s: using the default", Utf8(kShortcutKeys[i]).c_str(), Utf8(buf).c_str());
+        Log("Shortcut %s: %s", Utf8(kShortcutKeys[i]).c_str(), Utf8(DescribeBinding(st.shortcuts[i])).c_str());
+    }
     Log("Settings: monitor=%d distance=%.2f width=%.2f curvature=%.2f height=%.2f show_during_games=%d",
         st.monitor, st.distance, st.width, st.curvature, st.height, st.showDuringGames ? 1 : 0);
     return st;
@@ -122,9 +133,6 @@ namespace {
 constexpr const char* kAppKey = "ezsteamvrdesktop.overlay";
 constexpr const char* kOverlayKey = "ezsteamvrdesktop.desktop";
 constexpr const char* kOverlayName = "EZ SteamVR Desktop View";
-constexpr int kHotkeyToggle = 1;
-constexpr int kHotkeyRecenter = 2;
-constexpr int kHotkeySettings = 3;
 
 void OpenLog() {
     wchar_t local[MAX_PATH];
@@ -432,6 +440,42 @@ void ApplyTransform(vr::VROverlayHandle_t overlay, const Anchor& a, const Settin
     vr::VROverlay()->SetOverlayTransformAbsolute(overlay, vr::TrackingUniverseStanding, &t);
 }
 
+// Whether two tracking-space transforms differ by more than tracking noise (about 1 cm or half a degree).
+bool Moved(const vr::HmdMatrix34_t& a, const vr::HmdMatrix34_t& b) {
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 4; ++c)
+            if (std::fabs(a.m[r][c] - b.m[r][c]) > 0.01f) return true;  // metres, or ~0.6 degrees
+    return false;
+}
+
+const char* ActivityName(vr::EDeviceActivityLevel level) {
+    switch (level) {
+    case vr::k_EDeviceActivityLevel_Idle: return "idle";
+    case vr::k_EDeviceActivityLevel_UserInteraction: return "in use";
+    case vr::k_EDeviceActivityLevel_UserInteraction_Timeout: return "in use, still";
+    case vr::k_EDeviceActivityLevel_Standby: return "standby";
+    case vr::k_EDeviceActivityLevel_Idle_Timeout: return "idle, timed out";
+    default: return "unknown";
+    }
+}
+
+// Whether the headset is worn and held about level and still, so "in front of the head" means
+// something: a headset lying on the desk or being put on would place the panel anywhere.
+bool HeadsetSteady() {
+    auto level = vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+    if (level != vr::k_EDeviceActivityLevel_UserInteraction &&
+        level != vr::k_EDeviceActivityLevel_UserInteraction_Timeout && level != vr::k_EDeviceActivityLevel_Unknown)
+        return false;
+    vr::TrackedDevicePose_t pose{};
+    vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0.0f, &pose, 1);
+    if (!pose.bPoseIsValid || pose.eTrackingResult != vr::TrackingResult_Running_OK) return false;
+    const auto& m = pose.mDeviceToAbsoluteTracking.m;
+    if (m[1][1] < 0.8f) return false;  // tilted more than about 37 degrees
+    const auto& w = pose.vAngularVelocity.v;
+    const auto& v = pose.vVelocity.v;
+    return w[0] * w[0] + w[1] * w[1] + w[2] * w[2] < 0.6f * 0.6f && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] < 0.3f * 0.3f;
+}
+
 void WaitForMessagesOrTimeout(DWORD ms) { MsgWaitForMultipleObjects(0, nullptr, FALSE, ms, QS_ALLINPUT); }
 
 std::wstring ManifestPath() { return ExeDir() + L"\\EZSteamVRDesktop.vrmanifest"; }
@@ -476,25 +520,55 @@ SessionEnd RunSession() {
         return SessionEnd::Failed;
     }
 
+    // The panel stays where it was placed in the room. It is placed again in front of the head only
+    // on request, or when SteamVR's recenter or a new play area moves the tracking space, and only
+    // once the headset is worn and steady.
     Anchor anchor;
-    bool placed = false;
+    bool placed = false;          // the panel has a position
+    bool placePending = true;     // place it in front of the head once the headset is steady
+    ULONGLONG steadySince = 0;
+    vr::HmdMatrix34_t seatedRef{}, roomRef{};  // the tracking space when the panel was placed
     auto applyLayout = [&] {
         vr::VROverlay()->SetOverlayWidthInMeters(overlay, st.width);
         vr::VROverlay()->SetOverlayCurvature(overlay, st.curvature);
         if (placed) ApplyTransform(overlay, anchor, st);
     };
-    auto recenter = [&] {
-        placed = HeadAnchor(&anchor);
-        if (!placed) return;
+    auto rememberSpace = [&] {
+        seatedRef = vr::VRSystem()->GetSeatedZeroPoseToStandingAbsoluteTrackingPose();
+        roomRef = vr::VRSystem()->GetRawZeroPoseToStandingAbsoluteTrackingPose();
+    };
+    auto place = [&] {
+        if (!HeadAnchor(&anchor)) return false;
+        placed = true;
+        placePending = false;
+        steadySince = 0;
+        rememberSpace();
         ApplyTransform(overlay, anchor, st);
         Log("Panel centred %.2f m ahead of the head at (%.2f, %.2f, %.2f)", st.distance, anchor.x, anchor.y, anchor.z);
+        return true;
+    };
+    auto recenter = [&] {  // asked for: now if the headset is worn, else once it is
+        if (HeadsetSteady() && place()) return;
+        placePending = true;
+        Log("Recenter waits until the headset is worn and steady");
     };
     applyLayout();
 
     bool userToggled = false;  // flips the automatic choice until the scene application changes
     bool userQuit = false;
     SettingsWindow ui;
-    bool haveUi = ui.Create(&st, [&](UiCommand c) {
+    Shortcuts shortcuts;
+    bool haveShortcuts = shortcuts.Create([&](Action a) {
+        Log("Shortcut: %s", a == Action::OpenSettings ? "open settings" : a == Action::Recenter ? "recenter" : "show / hide");
+        switch (a) {
+        case Action::OpenSettings: ui.Open(); break;
+        case Action::Recenter: recenter(); break;
+        case Action::TogglePanel: userToggled = !userToggled; break;
+        }
+    });
+    if (haveShortcuts) shortcuts.Apply(st.shortcuts);
+    else Log("Could not create the shortcut listener");
+    bool haveUi = ui.Create(&st, haveShortcuts ? &shortcuts : nullptr, [&](UiCommand c) {
         switch (c) {
         case UiCommand::Layout: applyLayout(); break;
         case UiCommand::Monitor: desktop.Restart(); break;
@@ -506,18 +580,6 @@ SessionEnd RunSession() {
     if (haveUi) ui.SetMonitors(desktop.MonitorNames());
     else Log("Could not create the settings window");
 
-    const struct {
-        int id;
-        UINT key;
-        const char* name;
-    } hotkeys[] = {
-        {kHotkeyToggle, 'D', "Ctrl+Alt+Shift+D"},
-        {kHotkeyRecenter, 'R', "Ctrl+Alt+Shift+R"},
-        {kHotkeySettings, 'S', "Ctrl+Alt+Shift+S"},
-    };
-    for (const auto& h : hotkeys)
-        if (!RegisterHotKey(nullptr, h.id, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, h.key))
-            Log("Hotkey %s is taken by another program", h.name);
 
     const uint32_t self = GetCurrentProcessId();
     uint32_t lastScene = UINT32_MAX;
@@ -525,18 +587,13 @@ SessionEnd RunSession() {
     bool wanted = false;  // visibility wanted last iteration
     bool hasTexture = false;
     bool quit = false;
-    ULONGLONG recenterAt = 0;  // follow a SteamVR recenter once the new pose has settled
+    ULONGLONG recenterAt = 0;  // check for a SteamVR recenter once the new pose has settled
+    auto activity = vr::k_EDeviceActivityLevel_Unknown;
 
     while (!quit && !userQuit) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) quit = true;
-            if (msg.message == WM_HOTKEY) {
-                if (msg.wParam == kHotkeyToggle) userToggled = !userToggled;
-                if (msg.wParam == kHotkeyRecenter) recenter();
-                if (msg.wParam == kHotkeySettings) ui.Open();
-                continue;
-            }
             if (ui.HandleMessage(&msg)) continue;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -551,7 +608,7 @@ SessionEnd RunSession() {
             case vr::VREvent_SeatedZeroPoseReset:
             case vr::VREvent_StandingZeroPoseReset:
             case vr::VREvent_ChaperoneUniverseHasChanged:
-                Log("SteamVR recentred or changed the play area (event %u)", ev.eventType);
+                Log("SteamVR event %u: recenter or play area change", ev.eventType);
                 recenterAt = GetTickCount64() + 300;
                 break;
             default:
@@ -561,7 +618,20 @@ SessionEnd RunSession() {
         if (quit || userQuit) break;
         if (recenterAt && GetTickCount64() >= recenterAt) {
             recenterAt = 0;
-            recenter();
+            // SteamVR also sends these when the headset wakes from standby, with nothing moved.
+            if (placed && (Moved(seatedRef, vr::VRSystem()->GetSeatedZeroPoseToStandingAbsoluteTrackingPose()) ||
+                           Moved(roomRef, vr::VRSystem()->GetRawZeroPoseToStandingAbsoluteTrackingPose()))) {
+                Log("The tracking space moved: placing the panel in front of the head");
+                placePending = true;
+            } else if (placed) {
+                Log("The tracking space did not move: the panel stays");
+            }
+        }
+
+        auto level = vr::VRSystem()->GetTrackedDeviceActivityLevel(vr::k_unTrackedDeviceIndex_Hmd);
+        if (level != activity) {
+            Log("Headset %s", ActivityName(level));
+            activity = level;
         }
 
         uint32_t scene = vr::VRApplications()->GetCurrentSceneProcessId();
@@ -574,8 +644,28 @@ SessionEnd RunSession() {
         }
 
         bool want = (scene == 0 || st.showDuringGames) != userToggled;
-        if (want && !wanted) placed = false;  // re-centre whenever the panel comes back
+        if (want && !wanted && placed) {
+            // Back after a game: same place in the room, unless the room itself moved. A game's
+            // seated recenter doesn't move the panel, so only the room is checked.
+            if (Moved(roomRef, vr::VRSystem()->GetRawZeroPoseToStandingAbsoluteTrackingPose())) {
+                Log("The play area moved while hidden: placing the panel in front of the head");
+                placed = false;
+                placePending = true;
+            } else {
+                rememberSpace();
+            }
+        }
         wanted = want;
+
+        if (placePending) {
+            if (!HeadsetSteady()) {
+                steadySince = 0;
+            } else {
+                ULONGLONG now = GetTickCount64();
+                if (!steadySince) steadySince = now;
+                else if (now - steadySince >= 500) place();
+            }
+        }
 
         if (!want) {
             if (shown) {
@@ -588,7 +678,6 @@ SessionEnd RunSession() {
             continue;
         }
 
-        if (!placed) recenter();
         if (!desktop.Ensure(st.monitor)) {
             WaitForMessagesOrTimeout(50);
             continue;
@@ -609,8 +698,8 @@ SessionEnd RunSession() {
     }
 
     Log(userQuit ? "Quit from the tray menu" : "SteamVR is closing: disconnecting");
-    for (const auto& h : hotkeys) UnregisterHotKey(nullptr, h.id);
     ui.Destroy();
+    shortcuts.Destroy();
     vr::VROverlay()->DestroyOverlay(overlay);
     if (quit) vr::VRSystem()->AcknowledgeQuit_Exiting();
     vr::VR_Shutdown();

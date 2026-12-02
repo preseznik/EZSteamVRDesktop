@@ -4,12 +4,15 @@ A small SteamVR overlay that shows your Windows desktop as a floating panel when
 running, the way Virtual Desktop does. It is meant for SteamVR with the dashboard turned off
 (`"dashboard": { "enableDashboard": false }`), where you would otherwise look at an empty space.
 
-- The panel appears about 1.2 m in front of you when SteamVR starts.
-- It hides while a VR game is running and comes back, re-centred in front of you, when the game quits.
-- It follows SteamVR's recenter: after a recenter it is placed straight ahead again.
+- The panel appears about 1.2 m in front of you once you put the headset on.
+- It hides while a VR game is running and comes back where it was when the game quits.
+- It stays where it is in the room when you take the headset off and put it back on. After SteamVR's
+  recenter, or a new play area, it is placed straight ahead again once you wear the headset.
 - Distance, size, curvature and height are adjusted live from a small settings window.
-- It shows the monitor and the mouse pointer. You use your normal mouse and keyboard; the controllers
-  do not interact with it.
+- It shows the monitor and the mouse pointer. You use your normal mouse and keyboard; the VR
+  controllers do not interact with it.
+- Its shortcuts can be any key, a mouse button, or a button on any connected game controller, wheel,
+  button box or joystick.
 - It stops capturing while hidden, so it costs nothing during games.
 
 ## Build
@@ -49,6 +52,11 @@ SteamVR.
 the panel hides and comes back. `scene_probe.exe --recenter` resets SteamVR's seated position the
 way SteamVR's recenter does, to check the panel follows.
 
+`build\tests\Release\shortcuts_probe.exe` checks the shortcuts without SteamVR: `--strings` (settings
+file forms), `--devices` (the game controllers it finds), `--ui [seconds]` (the settings window, printing
+shortcuts as they fire) and `--auto <bmp>` (picks and fires shortcuts with injected Ctrl+Alt+Shift+F23
+and Ctrl+Alt+Shift+mouse back).
+
 ## Settings window
 
 While SteamVR runs, EZ SteamVR Desktop View has a tray icon. Click it, or press Ctrl+Alt+Shift+S, to open the
@@ -60,19 +68,36 @@ mouse while wearing the headset. Every change shows at once and is saved when yo
 - **Recenter**: places the panel straight ahead of where you look.
 - **Monitor**: which monitor to show.
 - **Keep showing while a VR game runs**.
-- **Reset to defaults** (keeps the monitor choice).
+- **Shortcuts**: click one, then press the key or button to use (see below). **Clear** removes it,
+  **Default shortcuts** puts back Ctrl+Alt+Shift+S, R and D.
+- **Reset to defaults** (keeps the monitor choice and the shortcuts).
 
 Closing the window only hides it: click the tray icon to bring it back. Right-click the tray icon
 for Recenter, Show / hide panel, and Quit. Quit stops the program until the next Windows logon; run
 `bin\EZSteamVRDesktop.exe --install` to start it again sooner.
 
-## Keys
+## Shortcuts
 
-| Keys | Action |
+| Default | Action |
 |---|---|
 | Ctrl+Alt+Shift+S | Open the settings window |
 | Ctrl+Alt+Shift+R | Re-centre the panel in front of you |
 | Ctrl+Alt+Shift+D | Show or hide the panel (also during a game); resets when a game starts or quits |
+
+To change one, click it in the settings window and press what you want to use instead; Esc cancels.
+It works whichever program has the focus, also during a VR game. It can be:
+
+- A key, with or without Ctrl, Alt, Shift and Win. Keys that type something (letters, digits, Space,
+  Enter) need Ctrl, Alt or Win with them. The key is taken from every other program, so pick one
+  nothing else uses; a key another program already uses is shown as "(in use)".
+- The middle, back or forward mouse button, with or without modifiers. The click also still reaches
+  the program under the pointer.
+- A button or D-pad direction on an Xbox controller (also LT and RT), read with XInput.
+- A button or hat direction on any other game controller: wheel, button box, joystick or gamepad. The
+  shortcut belongs to that controller model, so it keeps working after it is plugged into another
+  port. Buttons held down when listening starts (latching switches) are not taken.
+
+A controller shortcut also reaches the game, so pick a button the game does not use.
 
 ## Settings file
 
@@ -87,6 +112,9 @@ starts.
 | `curvature` | `0.15` | `0` flat to `1` full cylinder |
 | `height` | `0.0` | Metres above (+) or below (-) eye height |
 | `show_during_games` | `0` | `1` keeps the panel visible while a game runs |
+
+The shortcuts are under `[shortcuts]` as `open_settings`, `recenter` and `show_hide`, best changed
+from the settings window. `none` is no shortcut; a missing or unreadable value is the default.
 
 ## Log
 

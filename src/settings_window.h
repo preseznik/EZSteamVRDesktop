@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common.h"
+#include "shortcuts.h"
 
 #include <functional>
 #include <vector>
@@ -19,7 +20,7 @@ class SettingsWindow {
 public:
     using Handler = std::function<void(UiCommand)>;
 
-    bool Create(Settings* settings, Handler handler);
+    bool Create(Settings* settings, Shortcuts* shortcuts, Handler handler);
     void Destroy();
     void SetMonitors(const std::vector<std::wstring>& names);
     void Open();
@@ -33,6 +34,12 @@ private:
     void UpdateLabels();
     void AddTrayIcon();
     void ShowTrayMenu();
+    void UpdateShortcutLabels();
+    void StartCapture(int action);
+    void OnCaptured(const Binding* b);
+    void StopCapture();
+    void ShortcutsChanged();
+    void SetHint(const std::wstring& text);
     int Scale(int v) const { return MulDiv(v, dpi_, 96); }
 
     HWND hwnd_ = nullptr;
@@ -48,5 +55,9 @@ private:
     HWND sliders_[4]{};
     HWND monitor_ = nullptr;
     HWND games_ = nullptr;
+    HWND bindButtons_[kActionCount]{};
+    HWND hint_ = nullptr;
+    Shortcuts* shortcuts_ = nullptr;
+    int capturing_ = -1;  // the action whose shortcut is being picked
     std::vector<std::wstring> monitors_;
 };
