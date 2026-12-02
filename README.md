@@ -25,12 +25,22 @@ with Windows from then on, and shows the panel whenever SteamVR runs. Remove it 
 list. Settings of an earlier copy started from another folder (such as the 1.0 and 1.1 zips) are
 taken over.
 
+### Portable
+
+To run it without installing, take `EZSteamVRDesktop-<version>-portable.zip` from the same release
+and extract it anywhere. Start `EZSteamVRDesktop.exe` while SteamVR runs to show the panel for that
+SteamVR session. To have it start by itself, run `.\EZSteamVRDesktop.exe --install` in that folder:
+this only adds a Windows logon entry for that exe (see below), and `--uninstall` removes it again.
+Settings stay in `EZSteamVRDesktop.ini` next to the exe.
+
 ## Updates
 
 When SteamVR starts (at most every 6 hours) and once a day while it runs, the program asks GitHub
 for the newest release of this repository, without signing in and sending nothing but its version
 in the User-Agent. When there is a newer one, the tray shows a notification and the settings window
 an **Update to X.Y.Z** button with a **What's new** link. Nothing is downloaded until you click it.
+A portable copy (any copy without the installer's `unins000.exe` next to it) shows **Download X.Y.Z**
+instead, which opens the release page: it is never turned into an installed copy.
 
 Clicking downloads that release's `EZSteamVRDesktop-X.Y.Z-Setup.exe` into
 `%LOCALAPPDATA%\EZSteamVRDesktop\updates`, checks it against the SHA-256 digest GitHub keeps for the
@@ -52,8 +62,9 @@ lands in `bin/`.
 
 ### Release
 
-The version is set in `src/version.h`. `pwsh tools/package.ps1` builds and writes
-`dist/<version>/EZSteamVRDesktop-<version>-Setup.exe` and `SHA256SUMS.txt` (needs Inno Setup 7 in
+The version is set in `src/version.h`. `pwsh tools/package.ps1` makes a clean build and writes
+`dist/<version>/EZSteamVRDesktop-<version>-Setup.exe`, `EZSteamVRDesktop-<version>-portable.zip` and
+`SHA256SUMS.txt` (needs Inno Setup 7 in
 `%LOCALAPPDATA%\Programs\Inno Setup 7`). Publish them as a GitHub release tagged `v<version>`, not
 marked as a prerelease: the updater only takes the latest release, and only its installer with that
 exact name.

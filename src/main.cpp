@@ -6,6 +6,7 @@
 // Distance, size, curvature and height are adjusted live from the settings window (tray icon).
 
 #include <windows.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -563,6 +564,13 @@ SessionEnd RunSession() {
     bool userQuit = false;
     bool updating = false;     // the installer of a new version runs: end the session for it
     Updater updater;
+    // A copy the installer put there has its uninstaller next to it. Any other copy is portable: it
+    // is told about new versions but not changed into an installed one, so it links to the release.
+    const bool portable = GetFileAttributesW((ExeDir() + L"\\unins000.exe").c_str()) == INVALID_FILE_ATTRIBUTES;
+    auto openPage = [](const std::wstring& page) {
+        ShellExecuteW(nullptr, L"open", (page.rfind(kReleasesPage, 0) == 0 ? page : kReleasesPage).c_str(), nullptr,
+                      nullptr, SW_SHOWNORMAL);
+    };
     SettingsWindow ui;
     Shortcuts shortcuts;
     bool haveShortcuts = shortcuts.Create([&](Action a) {
@@ -584,8 +592,9 @@ SessionEnd RunSession() {
         case UiCommand::Quit: userQuit = true; break;
         case UiCommand::Update: {
             auto s = updater.Get();
-            if (s.state == Updater::State::Available && !s.latest.version.empty()) updater.Install();
-            else updater.Check();
+            if (s.state != Updater::State::Available || s.latest.version.empty()) updater.Check();
+            else if (portable) openPage(s.latest.page);
+            else updater.Install();
             break;
         }
         }
@@ -596,6 +605,7 @@ SessionEnd RunSession() {
 
     // Updates: the newest release is looked for when SteamVR starts (at most every 6 hours) and then
     // daily; installing waits for a click.
+    Log(portable ? "Portable copy: new versions link to their release page" : "Installed copy: updates install");
     UpdateCache cache = LoadUpdateCache();
     updater.Seed(cache.latest, cache.page);
     const long long kRecheck = 6 * 3600;
@@ -609,6 +619,7 @@ SessionEnd RunSession() {
     auto showUpdate = [&] {
         auto s = updater.Get();
         const std::wstring current = CurrentVersion();
+        const std::wstring action = (portable ? L"Download " : L"Update to ") + s.latest.version;
         const std::wstring link = L"<a href=\"" + (s.latest.page.empty() ? std::wstring(kReleasesPage) : s.latest.page) +
                                   L"\">What's new</a>";
         switch (s.state) {
@@ -622,7 +633,7 @@ SessionEnd RunSession() {
             ui.SetUpdate(L"Version " + current + L" is the newest", L"Check for updates", true);
             break;
         case Updater::State::Available:
-            ui.SetUpdate(L"Version " + s.latest.version + L" is out. " + link, L"Update to " + s.latest.version, true);
+            ui.SetUpdate(L"Version " + s.latest.version + L" is out. " + link, action, true);
             break;
         case Updater::State::Downloading:
             ui.SetUpdate(L"Downloading " + s.latest.version + L": " + std::to_wstring(s.percent) + L"%",
@@ -643,7 +654,7 @@ SessionEnd RunSession() {
         }
         if (s.state == Updater::State::Available && cache.notified != s.latest.version) {
             ui.Notify(L"EZ SteamVR Desktop View " + s.latest.version,
-                      L"A new version is out. Click here, then Update to " + s.latest.version + L".");
+                      L"A new version is out. Click here, then " + action + L".");
             cache.notified = s.latest.version;
             SaveUpdateCache(cache);
             Log("Announced version %s", Utf8(s.latest.version).c_str());
