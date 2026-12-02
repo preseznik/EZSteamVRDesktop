@@ -3,6 +3,7 @@
 // Capture: DXGI Desktop Duplication on the headset's GPU. Display: a world-locked OpenVR overlay
 // (works with the SteamVR dashboard disabled). The panel hides while a scene application (a game)
 // owns the compositor and comes back, re-centred in front of the head, when the game exits.
+// Distance, size, curvature and height are adjusted live from the settings window (tray icon).
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -18,19 +19,17 @@
 #include <cstdio>
 #include <share.h>
 #include <string>
+#include <vector>
+
+#include "common.h"
+#include "settings_window.h"
 
 using Microsoft::WRL::ComPtr;
 
 namespace {
-
-constexpr const char* kAppKey = "vrdesktopview.overlay";
-constexpr const char* kOverlayKey = "vrdesktopview.desktop";
-constexpr const char* kOverlayName = "VR Desktop View";
-constexpr int kHotkeyToggle = 1;
-constexpr int kHotkeyRecenter = 2;
-
 FILE* g_log = nullptr;
 bool g_console = false;
+}  // namespace
 
 void Log(const char* fmt, ...) {
     char msg[1024];
@@ -68,25 +67,12 @@ std::string Utf8(const std::wstring& w) {
     return s;
 }
 
-void OpenLog() {
-    wchar_t local[MAX_PATH];
-    if (!GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH)) return;
-    std::wstring dir = std::wstring(local) + L"\\VRDesktopView";
-    CreateDirectoryW(dir.c_str(), nullptr);
-    g_log = _wfsopen((dir + L"\\VRDesktopView.log").c_str(), L"w", _SH_DENYWR);  // readable while running
-}
-
 // ---------------------------------------------------------------------------------------------
 // Settings (VRDesktopView.ini next to the exe, written with defaults on first run)
 
-struct Settings {
-    int monitor = -1;           // -1: primary monitor; 0..n: n-th monitor on the headset's GPU
-    float distance = 2.0f;      // metres in front of the head
-    float width = 2.6f;         // metres
-    float curvature = 0.15f;    // 0 flat .. 1 full cylinder
-    float height = 0.0f;        // metres above (+) or below (-) eye height
-    bool showDuringGames = false;
-};
+namespace {
+
+std::wstring IniPath() { return ExeDir() + L"\\VRDesktopView.ini"; }
 
 float ReadFloat(const std::wstring& ini, const wchar_t* key, float def, float lo, float hi) {
     wchar_t buf[64];
@@ -97,17 +83,28 @@ float ReadFloat(const std::wstring& ini, const wchar_t* key, float def, float lo
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+}  // namespace
+
+void SaveSettings(const Settings& st) {
+    std::wstring ini = IniPath();
+    auto put = [&](const wchar_t* key, const wchar_t* fmt, auto value) {
+        wchar_t buf[32];
+        swprintf_s(buf, fmt, value);
+        WritePrivateProfileStringW(L"overlay", key, buf, ini.c_str());
+    };
+    put(L"monitor", L"%d", st.monitor);
+    put(L"distance", L"%.2f", static_cast<double>(st.distance));
+    put(L"width", L"%.2f", static_cast<double>(st.width));
+    put(L"curvature", L"%.2f", static_cast<double>(st.curvature));
+    put(L"height", L"%.2f", static_cast<double>(st.height));
+    put(L"show_during_games", L"%d", st.showDuringGames ? 1 : 0);
+    Log("Saved settings: monitor=%d distance=%.2f width=%.2f curvature=%.2f height=%.2f show_during_games=%d",
+        st.monitor, st.distance, st.width, st.curvature, st.height, st.showDuringGames ? 1 : 0);
+}
+
 Settings LoadSettings() {
-    std::wstring ini = ExeDir() + L"\\VRDesktopView.ini";
-    if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        const wchar_t* s = L"overlay";
-        WritePrivateProfileStringW(s, L"monitor", L"-1", ini.c_str());
-        WritePrivateProfileStringW(s, L"distance", L"2.0", ini.c_str());
-        WritePrivateProfileStringW(s, L"width", L"2.6", ini.c_str());
-        WritePrivateProfileStringW(s, L"curvature", L"0.15", ini.c_str());
-        WritePrivateProfileStringW(s, L"height", L"0.0", ini.c_str());
-        WritePrivateProfileStringW(s, L"show_during_games", L"0", ini.c_str());
-    }
+    std::wstring ini = IniPath();
+    if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) SaveSettings(Settings{});
     Settings st;
     st.monitor = static_cast<int>(GetPrivateProfileIntW(L"overlay", L"monitor", -1, ini.c_str()));
     st.distance = ReadFloat(ini, L"distance", st.distance, 0.3f, 20.0f);
@@ -118,6 +115,23 @@ Settings LoadSettings() {
     Log("Settings: monitor=%d distance=%.2f width=%.2f curvature=%.2f height=%.2f show_during_games=%d",
         st.monitor, st.distance, st.width, st.curvature, st.height, st.showDuringGames ? 1 : 0);
     return st;
+}
+
+namespace {
+
+constexpr const char* kAppKey = "vrdesktopview.overlay";
+constexpr const char* kOverlayKey = "vrdesktopview.desktop";
+constexpr const char* kOverlayName = "VR Desktop View";
+constexpr int kHotkeyToggle = 1;
+constexpr int kHotkeyRecenter = 2;
+constexpr int kHotkeySettings = 3;
+
+void OpenLog() {
+    wchar_t local[MAX_PATH];
+    if (!GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH)) return;
+    std::wstring dir = std::wstring(local) + L"\\VRDesktopView";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    g_log = _wfsopen((dir + L"\\VRDesktopView.log").c_str(), L"w", _SH_DENYWR);  // readable while running
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -209,6 +223,31 @@ public:
     }
 
     void Release() { dupl_.Reset(); }
+
+    // Switches to another monitor straight away.
+    void Restart() {
+        dupl_.Reset();
+        nextTry_ = 0;
+        lastError_ = S_OK;
+    }
+
+    // Monitors on the headset's GPU, in the order the `monitor` setting counts them.
+    std::vector<std::wstring> MonitorNames() const {
+        std::vector<std::wstring> names;
+        for (UINT i = 0;; ++i) {
+            ComPtr<IDXGIOutput> out;
+            if (adapter_->EnumOutputs(i, &out) == DXGI_ERROR_NOT_FOUND) break;
+            DXGI_OUTPUT_DESC d{};
+            out->GetDesc(&d);
+            if (!d.AttachedToDesktop) continue;
+            const RECT& r = d.DesktopCoordinates;
+            wchar_t text[160];
+            swprintf_s(text, L"%zu: %s (%ld x %ld%s)", names.size() + 1, d.DeviceName + (wcsncmp(d.DeviceName, L"\\\\.\\", 4) ? 0 : 4),
+                       r.right - r.left, r.bottom - r.top, r.left == 0 && r.top == 0 ? L", primary" : L"");
+            names.push_back(text);
+        }
+        return names;
+    }
 
     // Waits up to timeoutMs for a desktop or pointer change. Returns true when Output() has a new image.
     bool Update(UINT timeoutMs) {
@@ -358,8 +397,14 @@ private:
 // ---------------------------------------------------------------------------------------------
 // Overlay
 
-// Places the panel `distance` metres ahead of the head, level, facing the viewer.
-bool PlaceInFront(vr::VROverlayHandle_t overlay, const Settings& st) {
+// Where the panel hangs: a point at head height and a level forward direction, taken from the head
+// pose when the panel is (re)centred. Distance and height changes move the panel along it.
+struct Anchor {
+    float x = 0, y = 0, z = 0;  // head position (standing universe)
+    float fx = 0, fz = -1;      // level forward direction
+};
+
+bool HeadAnchor(Anchor* a) {
     vr::TrackedDevicePose_t pose{};
     vr::VRSystem()->GetDeviceToAbsoluteTrackingPose(vr::TrackingUniverseStanding, 0.0f, &pose, 1);
     if (!pose.bPoseIsValid) return false;
@@ -373,14 +418,18 @@ bool PlaceInFront(vr::VROverlayHandle_t overlay, const Settings& st) {
         fx /= len;
         fz /= len;
     }
-    // Rotation about Y whose +Z (the side the overlay is seen from) points back at the head.
-    float s = -fx, c = -fz;
-    vr::HmdMatrix34_t t = {{{c, 0.0f, s, m[0][3] + fx * st.distance},
-                            {0.0f, 1.0f, 0.0f, m[1][3] + st.height},
-                            {-s, 0.0f, c, m[2][3] + fz * st.distance}}};
-    vr::VROverlay()->SetOverlayTransformAbsolute(overlay, vr::TrackingUniverseStanding, &t);
-    Log("Panel placed %.2f m ahead of the head at (%.2f, %.2f, %.2f)", st.distance, t.m[0][3], t.m[1][3], t.m[2][3]);
+    *a = {m[0][3], m[1][3], m[2][3], fx, fz};
     return true;
+}
+
+// Sets the panel `distance` metres along the anchor's forward direction, level, facing the viewer.
+void ApplyTransform(vr::VROverlayHandle_t overlay, const Anchor& a, const Settings& st) {
+    // Rotation about Y whose +Z (the side the overlay is seen from) points back at the head.
+    float s = -a.fx, c = -a.fz;
+    vr::HmdMatrix34_t t = {{{c, 0.0f, s, a.x + a.fx * st.distance},
+                            {0.0f, 1.0f, 0.0f, a.y + st.height},
+                            {-s, 0.0f, c, a.z + a.fz * st.distance}}};
+    vr::VROverlay()->SetOverlayTransformAbsolute(overlay, vr::TrackingUniverseStanding, &t);
 }
 
 void WaitForMessagesOrTimeout(DWORD ms) { MsgWaitForMultipleObjects(0, nullptr, FALSE, ms, QS_ALLINPUT); }
@@ -396,7 +445,7 @@ void RegisterManifest() {
     Log("Registered the SteamVR manifest: %s", apps->GetApplicationsErrorNameFromEnum(e));
 }
 
-enum class SessionEnd { SteamVRQuit, NotRunning, Failed };
+enum class SessionEnd { SteamVRQuit, UserQuit, NotRunning, Failed };
 
 // One overlay session: runs until SteamVR quits. Never starts SteamVR itself.
 SessionEnd RunSession() {
@@ -426,41 +475,94 @@ SessionEnd RunSession() {
         vr::VR_Shutdown();
         return SessionEnd::Failed;
     }
-    vr::VROverlay()->SetOverlayWidthInMeters(overlay, st.width);
-    vr::VROverlay()->SetOverlayCurvature(overlay, st.curvature);
 
-    if (!RegisterHotKey(nullptr, kHotkeyToggle, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'D'))
-        Log("Hotkey Ctrl+Alt+Shift+D is taken by another program");
-    if (!RegisterHotKey(nullptr, kHotkeyRecenter, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'R'))
-        Log("Hotkey Ctrl+Alt+Shift+R is taken by another program");
+    Anchor anchor;
+    bool placed = false;
+    auto applyLayout = [&] {
+        vr::VROverlay()->SetOverlayWidthInMeters(overlay, st.width);
+        vr::VROverlay()->SetOverlayCurvature(overlay, st.curvature);
+        if (placed) ApplyTransform(overlay, anchor, st);
+    };
+    auto recenter = [&] {
+        placed = HeadAnchor(&anchor);
+        if (!placed) return;
+        ApplyTransform(overlay, anchor, st);
+        Log("Panel centred %.2f m ahead of the head at (%.2f, %.2f, %.2f)", st.distance, anchor.x, anchor.y, anchor.z);
+    };
+    applyLayout();
+
+    bool userToggled = false;  // flips the automatic choice until the scene application changes
+    bool userQuit = false;
+    SettingsWindow ui;
+    bool haveUi = ui.Create(&st, [&](UiCommand c) {
+        switch (c) {
+        case UiCommand::Layout: applyLayout(); break;
+        case UiCommand::Monitor: desktop.Restart(); break;
+        case UiCommand::Recenter: recenter(); break;
+        case UiCommand::TogglePanel: userToggled = !userToggled; break;
+        case UiCommand::Quit: userQuit = true; break;
+        }
+    });
+    if (haveUi) ui.SetMonitors(desktop.MonitorNames());
+    else Log("Could not create the settings window");
+
+    const struct {
+        int id;
+        UINT key;
+        const char* name;
+    } hotkeys[] = {
+        {kHotkeyToggle, 'D', "Ctrl+Alt+Shift+D"},
+        {kHotkeyRecenter, 'R', "Ctrl+Alt+Shift+R"},
+        {kHotkeySettings, 'S', "Ctrl+Alt+Shift+S"},
+    };
+    for (const auto& h : hotkeys)
+        if (!RegisterHotKey(nullptr, h.id, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, h.key))
+            Log("Hotkey %s is taken by another program", h.name);
 
     const uint32_t self = GetCurrentProcessId();
     uint32_t lastScene = UINT32_MAX;
-    bool userToggled = false;  // flips the automatic choice until the scene application changes
-    bool shown = false;        // overlay currently visible
-    bool wanted = false;       // visibility wanted last iteration
-    bool placed = false;
+    bool shown = false;   // overlay currently visible
+    bool wanted = false;  // visibility wanted last iteration
     bool hasTexture = false;
     bool quit = false;
+    ULONGLONG recenterAt = 0;  // follow a SteamVR recenter once the new pose has settled
 
-    while (!quit) {
+    while (!quit && !userQuit) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) quit = true;
-            if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyToggle) {
-                userToggled = !userToggled;
-                Log("Toggle hotkey");
+            if (msg.message == WM_HOTKEY) {
+                if (msg.wParam == kHotkeyToggle) userToggled = !userToggled;
+                if (msg.wParam == kHotkeyRecenter) recenter();
+                if (msg.wParam == kHotkeySettings) ui.Open();
+                continue;
             }
-            if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyRecenter) {
-                placed = PlaceInFront(overlay, st);
-            }
+            if (ui.HandleMessage(&msg)) continue;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
         }
 
         vr::VREvent_t ev;
         while (vr::VRSystem()->PollNextEvent(&ev, sizeof ev)) {
-            if (ev.eventType == vr::VREvent_Quit) quit = true;
+            switch (ev.eventType) {
+            case vr::VREvent_Quit:
+                quit = true;
+                break;
+            case vr::VREvent_SeatedZeroPoseReset:
+            case vr::VREvent_StandingZeroPoseReset:
+            case vr::VREvent_ChaperoneUniverseHasChanged:
+                Log("SteamVR recentred or changed the play area (event %u)", ev.eventType);
+                recenterAt = GetTickCount64() + 300;
+                break;
+            default:
+                break;
+            }
         }
-        if (quit) break;
+        if (quit || userQuit) break;
+        if (recenterAt && GetTickCount64() >= recenterAt) {
+            recenterAt = 0;
+            recenter();
+        }
 
         uint32_t scene = vr::VRApplications()->GetCurrentSceneProcessId();
         if (scene == self) scene = 0;
@@ -486,7 +588,7 @@ SessionEnd RunSession() {
             continue;
         }
 
-        if (!placed) placed = PlaceInFront(overlay, st);
+        if (!placed) recenter();
         if (!desktop.Ensure(st.monitor)) {
             WaitForMessagesOrTimeout(50);
             continue;
@@ -506,13 +608,13 @@ SessionEnd RunSession() {
         }
     }
 
-    Log("SteamVR is closing: disconnecting");
-    UnregisterHotKey(nullptr, kHotkeyToggle);
-    UnregisterHotKey(nullptr, kHotkeyRecenter);
+    Log(userQuit ? "Quit from the tray menu" : "SteamVR is closing: disconnecting");
+    for (const auto& h : hotkeys) UnregisterHotKey(nullptr, h.id);
+    ui.Destroy();
     vr::VROverlay()->DestroyOverlay(overlay);
-    vr::VRSystem()->AcknowledgeQuit_Exiting();
+    if (quit) vr::VRSystem()->AcknowledgeQuit_Exiting();
     vr::VR_Shutdown();
-    return SessionEnd::SteamVRQuit;
+    return userQuit ? SessionEnd::UserQuit : SessionEnd::SteamVRQuit;
 }
 
 bool ProcessRunning(const wchar_t* exe) {
@@ -534,6 +636,7 @@ int Watch() {
         while (!ProcessRunning(L"vrcompositor.exe")) Sleep(2000);
         Sleep(3000);  // let SteamVR finish starting
         SessionEnd end = RunSession();
+        if (end == SessionEnd::UserQuit) return 0;
         if (end == SessionEnd::NotRunning || end == SessionEnd::Failed) {
             Sleep(5000);
             continue;

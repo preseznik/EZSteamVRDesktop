@@ -1,6 +1,7 @@
 // Test helper: acts as a minimal VR game (a scene application) for N seconds, submitting a plain
 // grey frame to each eye, so VRDesktopView's hide-during-games behaviour can be checked.
-// Usage: scene_probe.exe [seconds]
+// Usage: scene_probe.exe [seconds]      act as a VR game
+//        scene_probe.exe --recenter     reset the seated zero pose, as SteamVR's recenter does
 
 #include <windows.h>
 #include <d3d11.h>
@@ -10,12 +11,22 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 using Microsoft::WRL::ComPtr;
 
 int main(int argc, char** argv) {
-    int seconds = argc > 1 ? std::atoi(argv[1]) : 10;
     vr::EVRInitError e = vr::VRInitError_None;
+    if (argc > 1 && std::strcmp(argv[1], "--recenter") == 0) {
+        // Does what SteamVR's "recenter" does, to check the panel follows it.
+        vr::VR_Init(&e, vr::VRApplication_Background);
+        if (e != vr::VRInitError_None) return 1;
+        vr::VRChaperone()->ResetZeroPose(vr::TrackingUniverseSeated);
+        std::printf("Seated zero pose reset\n");
+        vr::VR_Shutdown();
+        return 0;
+    }
+    int seconds = argc > 1 ? std::atoi(argv[1]) : 10;
     vr::VR_Init(&e, vr::VRApplication_Scene);
     if (e != vr::VRInitError_None) {
         std::printf("VR_Init: %s\n", vr::VR_GetVRInitErrorAsEnglishDescription(e));

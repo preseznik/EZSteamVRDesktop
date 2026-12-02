@@ -14,11 +14,11 @@ if(NOT EXISTS ${OPENVR_DIR}/headers/openvr.h)
   message(FATAL_ERROR "OpenVR SDK missing: run tools/build.ps1, which fetches it into .deps/openvr")
 endif()
 
-add_executable(VRDesktopView WIN32 src/main.cpp src/VRDesktopView.manifest)
+add_executable(VRDesktopView WIN32 src/main.cpp src/settings_window.cpp src/VRDesktopView.manifest)
 target_include_directories(VRDesktopView PRIVATE ${OPENVR_DIR}/headers)
 target_compile_definitions(VRDesktopView PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(VRDesktopView PRIVATE /W4 /permissive- /utf-8)
-target_link_libraries(VRDesktopView PRIVATE ${OPENVR_DIR}/lib/win64/openvr_api.lib d3d11 dxgi d3dcompiler)
+target_link_libraries(VRDesktopView PRIVATE ${OPENVR_DIR}/lib/win64/openvr_api.lib d3d11 dxgi d3dcompiler comctl32)
 set_target_properties(VRDesktopView PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/bin$<$<CONFIG:Debug>:/debug>")
 
