@@ -97,3 +97,9 @@ starts.
 - Captures one monitor, which must be on the same GPU as the headset.
 - A monitor set to portrait orientation is shown unrotated.
 - HDR desktops are captured as SDR.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The OpenVR SDK that the build fetches is Valve's, under its own BSD
+licence (copied next to the program as `openvr_LICENSE.txt`). SteamVR is a trademark of Valve
+Corporation; this project is not affiliated with Valve.
