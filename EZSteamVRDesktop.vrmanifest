@@ -1,9 +1,9 @@
 {
   "applications": [
     {
-      "app_key": "ezsteamvrdesktopview.overlay",
+      "app_key": "ezsteamvrdesktop.overlay",
       "launch_type": "binary",
-      "binary_path_windows": "EZSteamVRDesktopView.exe",
+      "binary_path_windows": "EZSteamVRDesktop.exe",
       "is_dashboard_overlay": true,
       "strings": {
         "en_us": {

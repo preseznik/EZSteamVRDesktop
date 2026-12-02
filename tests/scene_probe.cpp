@@ -1,5 +1,5 @@
 // Test helper: acts as a minimal VR game (a scene application) for N seconds, submitting a plain
-// grey frame to each eye, so EZSteamVRDesktopView's hide-during-games behaviour can be checked.
+// grey frame to each eye, so EZSteamVRDesktop's hide-during-games behaviour can be checked.
 // Usage: scene_probe.exe [seconds]      act as a VR game
 //        scene_probe.exe --recenter     reset the seated zero pose, as SteamVR's recenter does
 

@@ -26,18 +26,18 @@ lands in `bin/`.
 ## Start it with SteamVR
 
 ```powershell
-bin\EZSteamVRDesktopView.exe --install
+bin\EZSteamVRDesktop.exe --install
 ```
 
 SteamVR's own "start with SteamVR" list is run by the dashboard, so it does nothing while the
 dashboard is disabled. `--install` therefore adds a Windows logon entry
-(`HKCU\...\CurrentVersion\Run\EZSteamVRDesktopView`) that runs `EZSteamVRDesktopView.exe --watch`, and starts it
+(`HKCU\...\CurrentVersion\Run\EZSteamVRDesktop`) that runs `EZSteamVRDesktop.exe --watch`, and starts it
 now. The watcher checks every two seconds for SteamVR, attaches the panel while SteamVR runs, and
 waits again after SteamVR closes. It never starts SteamVR and never keeps it running. If SteamVR is
 running, `--install` also adds the app to SteamVR's app list so it shows under its own name.
 
 `--uninstall` stops the watcher and removes the logon entry (and the SteamVR app list entry, if
-SteamVR is running). Running `bin\EZSteamVRDesktopView.exe` with no options attaches once to a running
+SteamVR is running). Running `bin\EZSteamVRDesktop.exe` with no options attaches once to a running
 SteamVR.
 
 `--install` and `--uninstall` stop the running watcher, so run `--uninstall` before rebuilding and
@@ -64,7 +64,7 @@ mouse while wearing the headset. Every change shows at once and is saved when yo
 
 Closing the window only hides it: click the tray icon to bring it back. Right-click the tray icon
 for Recenter, Show / hide panel, and Quit. Quit stops the program until the next Windows logon; run
-`bin\EZSteamVRDesktopView.exe --install` to start it again sooner.
+`bin\EZSteamVRDesktop.exe --install` to start it again sooner.
 
 ## Keys
 
@@ -76,7 +76,7 @@ for Recenter, Show / hide panel, and Quit. Quit stops the program until the next
 
 ## Settings file
 
-The settings window writes `bin\EZSteamVRDesktopView.ini`. Edits made by hand apply the next time SteamVR
+The settings window writes `bin\EZSteamVRDesktop.ini`. Edits made by hand apply the next time SteamVR
 starts.
 
 | Key | Default | Meaning |
@@ -90,7 +90,7 @@ starts.
 
 ## Log
 
-`%LOCALAPPDATA%\EZSteamVRDesktopView\EZSteamVRDesktopView.log`, rewritten on each start.
+`%LOCALAPPDATA%\EZSteamVRDesktop\EZSteamVRDesktop.log`, rewritten on each start.
 
 ## Limits
 

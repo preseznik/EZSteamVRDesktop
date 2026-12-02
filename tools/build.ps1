@@ -1,5 +1,5 @@
 #Requires -Version 7
-# Fetches the OpenVR SDK (once) and builds bin/EZSteamVRDesktopView.exe.
+# Fetches the OpenVR SDK (once) and builds bin/EZSteamVRDesktop.exe.
 param([ValidateSet('Release', 'Debug')] [string] $Config = 'Release')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

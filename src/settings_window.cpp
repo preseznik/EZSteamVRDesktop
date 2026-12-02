@@ -7,7 +7,7 @@
 
 namespace {
 
-constexpr wchar_t kClass[] = L"EZSteamVRDesktopViewSettings";
+constexpr wchar_t kClass[] = L"EZSteamVRDesktopSettings";
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr int kIconId = 1;  // app.rc
 
