@@ -1,0 +1,16 @@
+{
+  "applications": [
+    {
+      "app_key": "vrdesktopview.overlay",
+      "launch_type": "binary",
+      "binary_path_windows": "VRDesktopView.exe",
+      "is_dashboard_overlay": true,
+      "strings": {
+        "en_us": {
+          "name": "VR Desktop View",
+          "description": "Shows the Windows desktop while no VR game is running."
+        }
+      }
+    }
+  ]
+}
