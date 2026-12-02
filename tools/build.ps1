@@ -1,6 +1,6 @@
 #Requires -Version 7
 # Fetches the OpenVR SDK (once) and builds bin/EZSteamVRDesktop.exe.
-param([ValidateSet('Release', 'Debug')] [string] $Config = 'Release')
+param([ValidateSet('Release', 'Debug')] [string] $Config = 'Release', [switch] $Clean)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -24,5 +24,5 @@ if (!$generator) { throw "This CMake has no generator for Visual Studio $major" 
 
 & $cmake -S $root -B (Join-Path $root 'build') -G $generator -A x64
 if ($LASTEXITCODE) { throw 'CMake configure failed' }
-& $cmake --build (Join-Path $root 'build') --config $Config
+& $cmake --build (Join-Path $root 'build') --config $Config $(if ($Clean) { '--clean-first' })
 if ($LASTEXITCODE) { throw 'Build failed' }

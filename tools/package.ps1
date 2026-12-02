@@ -10,7 +10,8 @@ if ($header -notmatch '#define EZ_VERSION_STRING "(\d+\.\d+\.\d+)"') { throw 'No
 $version = $Matches[1]
 
 if (!$SkipBuild) {
-    & (Join-Path $PSScriptRoot 'build.ps1')
+    # A clean build: incremental builds can miss a changed version.h.
+    & (Join-Path $PSScriptRoot 'build.ps1') -Clean
     if ($LASTEXITCODE) { throw 'Build failed' }
 }
 $bin = Join-Path $root 'bin'

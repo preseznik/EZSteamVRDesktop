@@ -369,6 +369,7 @@ void Updater::Check() {
     Run([this] {
         Status s = Get();
         s.state = State::Checking;
+        s.checked = false;  // only a finished check updates the saved state
         Set(s);
         Release r;
         if (!FetchLatest(&r)) return;
@@ -388,6 +389,7 @@ void Updater::Install() {
     Run([this] {
         Status s = Get();
         s.state = State::Checking;
+        s.checked = false;  // only a finished check updates the saved state
         Set(s);
         Release r;  // read again: the installer must be the newest one, with its current digest
         if (!FetchLatest(&r)) return;
