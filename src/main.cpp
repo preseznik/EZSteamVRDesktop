@@ -17,12 +17,15 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <ctime>
 #include <share.h>
 #include <string>
 #include <vector>
 
 #include "common.h"
 #include "settings_window.h"
+#include "updater.h"
+#include "version.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -70,9 +73,9 @@ std::string Utf8(const std::wstring& w) {
 // ---------------------------------------------------------------------------------------------
 // Settings (EZSteamVRDesktop.ini next to the exe, written with defaults on first run)
 
-namespace {
-
 std::wstring IniPath() { return ExeDir() + L"\\EZSteamVRDesktop.ini"; }
+
+namespace {
 
 const wchar_t* const kShortcutKeys[kActionCount] = {L"open_settings", L"recenter", L"show_hide"};
 
@@ -100,6 +103,7 @@ void SaveSettings(const Settings& st) {
     put(L"curvature", L"%.2f", static_cast<double>(st.curvature));
     put(L"height", L"%.2f", static_cast<double>(st.height));
     put(L"show_during_games", L"%d", st.showDuringGames ? 1 : 0);
+    put(L"check_updates", L"%d", st.checkUpdates ? 1 : 0);
     for (int i = 0; i < kActionCount; ++i)
         WritePrivateProfileStringW(L"shortcuts", kShortcutKeys[i], BindingToString(st.shortcuts[i]).c_str(), ini.c_str());
     Log("Saved settings: monitor=%d distance=%.2f width=%.2f curvature=%.2f height=%.2f show_during_games=%d",
@@ -116,6 +120,7 @@ Settings LoadSettings() {
     st.curvature = ReadFloat(ini, L"curvature", st.curvature, 0.0f, 1.0f);
     st.height = ReadFloat(ini, L"height", st.height, -3.0f, 3.0f);
     st.showDuringGames = GetPrivateProfileIntW(L"overlay", L"show_during_games", 0, ini.c_str()) != 0;
+    st.checkUpdates = GetPrivateProfileIntW(L"overlay", L"check_updates", 1, ini.c_str()) != 0;
     for (int i = 0; i < kActionCount; ++i) {
         wchar_t buf[512];
         GetPrivateProfileStringW(L"shortcuts", kShortcutKeys[i], L"", buf, 512, ini.c_str());
@@ -489,7 +494,7 @@ void RegisterManifest() {
     Log("Registered the SteamVR manifest: %s", apps->GetApplicationsErrorNameFromEnum(e));
 }
 
-enum class SessionEnd { SteamVRQuit, UserQuit, NotRunning, Failed };
+enum class SessionEnd { SteamVRQuit, UserQuit, Updating, NotRunning, Failed };
 
 // One overlay session: runs until SteamVR quits. Never starts SteamVR itself.
 SessionEnd RunSession() {
@@ -556,6 +561,8 @@ SessionEnd RunSession() {
 
     bool userToggled = false;  // flips the automatic choice until the scene application changes
     bool userQuit = false;
+    bool updating = false;     // the installer of a new version runs: end the session for it
+    Updater updater;
     SettingsWindow ui;
     Shortcuts shortcuts;
     bool haveShortcuts = shortcuts.Create([&](Action a) {
@@ -575,11 +582,74 @@ SessionEnd RunSession() {
         case UiCommand::Recenter: recenter(); break;
         case UiCommand::TogglePanel: userToggled = !userToggled; break;
         case UiCommand::Quit: userQuit = true; break;
+        case UiCommand::Update: {
+            auto s = updater.Get();
+            if (s.state == Updater::State::Available && !s.latest.version.empty()) updater.Install();
+            else updater.Check();
+            break;
+        }
         }
     });
     if (haveUi) ui.SetMonitors(desktop.MonitorNames());
     else Log("Could not create the settings window");
 
+
+    // Updates: the newest release is looked for when SteamVR starts (at most every 6 hours) and then
+    // daily; installing waits for a click.
+    UpdateCache cache = LoadUpdateCache();
+    updater.Seed(cache.latest, cache.page);
+    const long long kRecheck = 6 * 3600;
+    ULONGLONG nextCheck = 0;
+    if (st.checkUpdates) {
+        long long since = static_cast<long long>(time(nullptr)) - cache.lastCheck;
+        nextCheck = since >= kRecheck || since < 0 ? GetTickCount64() + 10000  // once SteamVR has settled
+                                                   : GetTickCount64() + static_cast<ULONGLONG>(kRecheck - since) * 1000;
+    }
+    unsigned updateChanges = ~0u;
+    auto showUpdate = [&] {
+        auto s = updater.Get();
+        const std::wstring current = CurrentVersion();
+        const std::wstring link = L"<a href=\"" + (s.latest.page.empty() ? std::wstring(kReleasesPage) : s.latest.page) +
+                                  L"\">What's new</a>";
+        switch (s.state) {
+        case Updater::State::Idle:
+            ui.SetUpdate(L"Version " + current, L"Check for updates", true);
+            break;
+        case Updater::State::Checking:
+            ui.SetUpdate(L"Version " + current + L": checking...", L"Check for updates", false);
+            break;
+        case Updater::State::UpToDate:
+            ui.SetUpdate(L"Version " + current + L" is the newest", L"Check for updates", true);
+            break;
+        case Updater::State::Available:
+            ui.SetUpdate(L"Version " + s.latest.version + L" is out. " + link, L"Update to " + s.latest.version, true);
+            break;
+        case Updater::State::Downloading:
+            ui.SetUpdate(L"Downloading " + s.latest.version + L": " + std::to_wstring(s.percent) + L"%",
+                         L"Update to " + s.latest.version, false);
+            break;
+        case Updater::State::Installing:
+            ui.SetUpdate(L"Installing " + s.latest.version + L"...", L"Update to " + s.latest.version, false);
+            break;
+        case Updater::State::Failed:
+            ui.SetUpdate(s.error + (s.latest.page.empty() ? L"" : L" " + link), L"Check for updates", true);
+            break;
+        }
+        if (s.checked) {
+            cache.lastCheck = static_cast<long long>(time(nullptr));
+            cache.latest = s.state == Updater::State::Available ? s.latest.version : current;
+            cache.page = s.latest.page.empty() ? kReleasesPage : s.latest.page;
+            SaveUpdateCache(cache);
+        }
+        if (s.state == Updater::State::Available && cache.notified != s.latest.version) {
+            ui.Notify(L"EZ SteamVR Desktop View " + s.latest.version,
+                      L"A new version is out. Click here, then Update to " + s.latest.version + L".");
+            cache.notified = s.latest.version;
+            SaveUpdateCache(cache);
+            Log("Announced version %s", Utf8(s.latest.version).c_str());
+        }
+        if (s.state == Updater::State::Installing) updating = true;
+    };
 
     const uint32_t self = GetCurrentProcessId();
     uint32_t lastScene = UINT32_MAX;
@@ -590,7 +660,7 @@ SessionEnd RunSession() {
     ULONGLONG recenterAt = 0;  // check for a SteamVR recenter once the new pose has settled
     auto activity = vr::k_EDeviceActivityLevel_Unknown;
 
-    while (!quit && !userQuit) {
+    while (!quit && !userQuit && !updating) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) quit = true;
@@ -616,6 +686,16 @@ SessionEnd RunSession() {
             }
         }
         if (quit || userQuit) break;
+
+        if (nextCheck && GetTickCount64() >= nextCheck) {
+            nextCheck = GetTickCount64() + 24ull * 3600 * 1000;
+            updater.Check();
+        }
+        if (updater.Changes() != updateChanges) {
+            updateChanges = updater.Changes();
+            showUpdate();
+            if (updating) break;
+        }
         if (recenterAt && GetTickCount64() >= recenterAt) {
             recenterAt = 0;
             // SteamVR also sends these when the headset wakes from standby, with nothing moved.
@@ -697,12 +777,14 @@ SessionEnd RunSession() {
         }
     }
 
-    Log(userQuit ? "Quit from the tray menu" : "SteamVR is closing: disconnecting");
+    Log(updating ? "Closing for the installer of the new version"
+                 : userQuit ? "Quit from the tray menu" : "SteamVR is closing: disconnecting");
     ui.Destroy();
     shortcuts.Destroy();
     vr::VROverlay()->DestroyOverlay(overlay);
     if (quit) vr::VRSystem()->AcknowledgeQuit_Exiting();
     vr::VR_Shutdown();
+    if (updating) return SessionEnd::Updating;
     return userQuit ? SessionEnd::UserQuit : SessionEnd::SteamVRQuit;
 }
 
@@ -725,7 +807,7 @@ int Watch() {
         while (!ProcessRunning(L"vrcompositor.exe")) Sleep(2000);
         Sleep(3000);  // let SteamVR finish starting
         SessionEnd end = RunSession();
-        if (end == SessionEnd::UserQuit) return 0;
+        if (end == SessionEnd::UserQuit || end == SessionEnd::Updating) return 0;
         if (end == SessionEnd::NotRunning || end == SessionEnd::Failed) {
             Sleep(5000);
             continue;
@@ -767,8 +849,24 @@ std::wstring ExePath() {
     return std::wstring(buf, n);
 }
 
-// Updates SteamVR's app list when SteamVR is running; false when it is not.
-bool UpdateSteamVRRegistration(bool add) {
+// The folder of the copy the logon entry starts now, or empty.
+std::wstring RegisteredDir() {
+    wchar_t cmd[MAX_PATH * 2]{};
+    DWORD size = sizeof cmd;
+    if (RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, RRF_RT_REG_SZ, nullptr, cmd, &size) != ERROR_SUCCESS)
+        return {};
+    std::wstring s = cmd;
+    if (s.size() < 2 || s[0] != L'"') return {};
+    size_t end = s.find(L'"', 1);
+    if (end == std::wstring::npos) return {};
+    std::wstring exe = s.substr(1, end - 1);
+    size_t slash = exe.find_last_of(L'\\');
+    return slash == std::wstring::npos ? std::wstring() : exe.substr(0, slash);
+}
+
+// Updates SteamVR's app list when SteamVR is running; false when it is not. `previousDir` is the
+// folder of an earlier copy whose manifest is replaced.
+bool UpdateSteamVRRegistration(bool add, const std::wstring& previousDir = {}) {
     vr::EVRInitError initError = vr::VRInitError_None;
     vr::VR_Init(&initError, vr::VRApplication_Background);  // never starts SteamVR
     if (initError != vr::VRInitError_None) return false;
@@ -776,6 +874,8 @@ bool UpdateSteamVRRegistration(bool add) {
     std::string manifest = Utf8(ManifestPath());
     vr::EVRApplicationError e = vr::VRApplicationError_None;
     if (add) {
+        if (!previousDir.empty() && _wcsicmp(previousDir.c_str(), ExeDir().c_str()) != 0)
+            apps->RemoveApplicationManifest(Utf8(previousDir + L"\\EZSteamVRDesktop.vrmanifest").c_str());
         e = apps->AddApplicationManifest(manifest.c_str(), false);
         apps->SetApplicationAutoLaunch(kAppKey, false);  // the watcher starts it, not SteamVR
     } else {
@@ -789,6 +889,14 @@ bool UpdateSteamVRRegistration(bool add) {
 
 int Install(bool enable) {
     StopOtherInstances();
+    const std::wstring previousDir = RegisteredDir();
+    if (enable && !previousDir.empty() && _wcsicmp(previousDir.c_str(), ExeDir().c_str()) != 0) {
+        // Moved to a new folder (a zip copy replaced by the installer): keep its settings.
+        const std::wstring from = previousDir + L"\\EZSteamVRDesktop.ini";
+        if (GetFileAttributesW(IniPath().c_str()) == INVALID_FILE_ATTRIBUTES &&
+            CopyFileW(from.c_str(), IniPath().c_str(), TRUE))
+            Log("Took the settings from %s", Utf8(from).c_str());
+    }
     if (enable) {
         std::wstring cmd = L"\"" + ExePath() + L"\" --watch";
         LSTATUS r = RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, REG_SZ, cmd.c_str(),
@@ -798,7 +906,7 @@ int Install(bool enable) {
             return 1;
         }
         Log("Starts at Windows logon: %s", Utf8(cmd).c_str());
-        if (!UpdateSteamVRRegistration(true))
+        if (!UpdateSteamVRRegistration(true, previousDir))
             Log("SteamVR is not running: it will be added to SteamVR's app list on first use.");
 
         STARTUPINFOW si{sizeof si};
@@ -827,6 +935,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int) {
     std::wstring args = cmdLine ? cmdLine : L"";
     bool install = args.find(L"--install") != std::wstring::npos;
     bool uninstall = args.find(L"--uninstall") != std::wstring::npos;
+    if (args.find(L"--version") != std::wstring::npos) {
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            FILE* f = nullptr;
+            freopen_s(&f, "CONOUT$", "w", stdout);
+            printf("%s\n", EZ_VERSION_STRING);
+        }
+        return 0;
+    }
     if (install || uninstall) {
         if (AttachConsole(ATTACH_PARENT_PROCESS)) {
             FILE* f = nullptr;
@@ -841,7 +957,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int) {
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     OpenLog();
     bool watch = args.find(L"--watch") != std::wstring::npos;
-    Log("EZSteamVRDesktop starting%s", watch ? " (watching for SteamVR)" : "");
+    Log("EZSteamVRDesktop %s starting%s", EZ_VERSION_STRING, watch ? " (watching for SteamVR)" : "");
     int rc = 0;
     if (watch) {
         rc = Watch();

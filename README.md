@@ -14,6 +14,30 @@ running, the way Virtual Desktop does. It is meant for SteamVR with the dashboar
 - Its shortcuts can be any key, a mouse button, or a button on any connected game controller, wheel,
   button box or joystick.
 - It stops capturing while hidden, so it costs nothing during games.
+- It tells you when a new version is out and updates itself with one click.
+
+## Install
+
+Download `EZSteamVRDesktop-<version>-Setup.exe` from the
+[releases](https://github.com/preseznik/EZSteamVRDesktop/releases) and run it. It installs for your
+Windows user only (no administrator rights) into `%LOCALAPPDATA%\Programs\EZSteamVRDesktop`, starts
+with Windows from then on, and shows the panel whenever SteamVR runs. Remove it from Windows' Apps
+list. Settings of an earlier copy started from another folder (such as the 1.0 and 1.1 zips) are
+taken over.
+
+## Updates
+
+When SteamVR starts (at most every 6 hours) and once a day while it runs, the program asks GitHub
+for the newest release of this repository, without signing in and sending nothing but its version
+in the User-Agent. When there is a newer one, the tray shows a notification and the settings window
+an **Update to X.Y.Z** button with a **What's new** link. Nothing is downloaded until you click it.
+
+Clicking downloads that release's `EZSteamVRDesktop-X.Y.Z-Setup.exe` into
+`%LOCALAPPDATA%\EZSteamVRDesktop\updates`, checks it against the SHA-256 digest GitHub keeps for the
+asset (it is not run if it differs), and runs it silently: the installer stops this copy, replaces
+it and starts the new version, which attaches to SteamVR again within a few seconds. Prereleases
+are never offered. `check_updates=0` in the settings file stops the automatic checks; the button
+still checks by hand.
 
 ## Build
 
@@ -26,7 +50,17 @@ pwsh tools/build.ps1
 The first build fetches Valve's OpenVR SDK (v2.15.6, BSD licence) into `.deps/openvr`. The program
 lands in `bin/`.
 
-## Start it with SteamVR
+### Release
+
+The version is set in `src/version.h`. `pwsh tools/package.ps1` builds and writes
+`dist/<version>/EZSteamVRDesktop-<version>-Setup.exe` and `SHA256SUMS.txt` (needs Inno Setup 7 in
+`%LOCALAPPDATA%\Programs\Inno Setup 7`). Publish them as a GitHub release tagged `v<version>`, not
+marked as a prerelease: the updater only takes the latest release, and only its installer with that
+exact name.
+
+## Start it with SteamVR (without the installer)
+
+The installer does this for you. For a copy you built:
 
 ```powershell
 bin\EZSteamVRDesktop.exe --install
@@ -56,6 +90,10 @@ way SteamVR's recenter does, to check the panel follows.
 file forms), `--devices` (the game controllers it finds), `--ui [seconds]` (the settings window, printing
 shortcuts as they fire) and `--auto <bmp>` (picks and fires shortcuts with injected Ctrl+Alt+Shift+F23
 and Ctrl+Alt+Shift+mouse back).
+
+`build\tests\Release\update_probe.exe` checks the updater: `--offline` (version rules and which
+release assets are accepted), `--check` (asks GitHub now) and `--download <folder>` (downloads the
+v1.1.0 zip through the SHA-256-checked path, then refuses it with a wrong digest).
 
 ## Settings window
 
@@ -112,6 +150,7 @@ starts.
 | `curvature` | `0.15` | `0` flat to `1` full cylinder |
 | `height` | `0.0` | Metres above (+) or below (-) eye height |
 | `show_during_games` | `0` | `1` keeps the panel visible while a game runs |
+| `check_updates` | `1` | `0` stops the automatic update checks |
 
 The shortcuts are under `[shortcuts]` as `open_settings`, `recenter` and `show_hide`, best changed
 from the settings window. `none` is no shortcut; a missing or unreadable value is the default.

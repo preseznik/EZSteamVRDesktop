@@ -12,6 +12,7 @@ enum class UiCommand {
     Recenter,         // place the panel in front of the head
     TogglePanel,      // show or hide the panel
     Quit,             // stop EZ SteamVR Desktop View until next logon
+    Update,           // the update button: check, or install the new version
 };
 
 // The settings window (always on top, so it shows on the panel while you adjust it) and the tray
@@ -25,6 +26,9 @@ public:
     void SetMonitors(const std::vector<std::wstring>& names);
     void Open();
     bool HandleMessage(MSG* msg);  // keyboard navigation; true when the message was used
+    // The version line: text may hold one <a href="https://github.com/...">link</a>.
+    void SetUpdate(const std::wstring& text, const std::wstring& button, bool enabled);
+    void Notify(const std::wstring& title, const std::wstring& text);  // a tray notification
 
 private:
     static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -57,6 +61,8 @@ private:
     HWND games_ = nullptr;
     HWND bindButtons_[kActionCount]{};
     HWND hint_ = nullptr;
+    HWND updateText_ = nullptr;
+    HWND updateButton_ = nullptr;
     Shortcuts* shortcuts_ = nullptr;
     int capturing_ = -1;  // the action whose shortcut is being picked
     std::vector<std::wstring> monitors_;

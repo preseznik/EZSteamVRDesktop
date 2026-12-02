@@ -46,6 +46,7 @@ struct Settings {
     float curvature = 0.15f;  // 0 flat .. 1 full cylinder
     float height = 0.0f;      // metres above (+) or below (-) eye height
     bool showDuringGames = false;
+    bool checkUpdates = true;  // look for a new release on GitHub when SteamVR starts, at most every 6 hours
     Binding shortcuts[kActionCount] = {
         KeyBinding(MOD_CONTROL | MOD_ALT | MOD_SHIFT, 'S'),
         KeyBinding(MOD_CONTROL | MOD_ALT | MOD_SHIFT, 'R'),
@@ -57,5 +58,6 @@ void Log(const char* fmt, ...);
 std::wstring ExeDir();
 std::string Utf8(const std::wstring& w);
 
+std::wstring IniPath();
 Settings LoadSettings();
 void SaveSettings(const Settings& st);

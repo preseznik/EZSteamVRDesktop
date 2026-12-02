@@ -26,6 +26,7 @@ void Log(const char* fmt, ...) {
 }
 
 std::wstring ExeDir() { return L"."; }
+std::wstring IniPath() { return L".\\shortcuts_probe.ini"; }
 
 std::string Utf8(const std::wstring& w) {
     if (w.empty()) return {};
@@ -210,6 +211,8 @@ int Ui(int seconds, const wchar_t* bmp) {
     shortcuts.Apply(st.shortcuts);
     ui.Create(&st, &shortcuts, [](UiCommand) {});
     ui.SetMonitors({L"Monitor 1", L"Monitor 2"});
+    ui.SetUpdate(L"Version 1.2.0 is out. <a href=\"https://github.com/preseznik/EZSteamVRDesktop/releases\">What's new</a>",
+                 L"Update to 1.2.0", true);
     ui.Open();
     g_ui = &ui;
 

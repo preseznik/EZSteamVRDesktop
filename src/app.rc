@@ -1,10 +1,11 @@
 #include <winres.h>
+#include "version.h"
 
 1 ICON "app.ico"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION EZ_VERSION_MAJOR,EZ_VERSION_MINOR,EZ_VERSION_PATCH,0
+PRODUCTVERSION EZ_VERSION_MAJOR,EZ_VERSION_MINOR,EZ_VERSION_PATCH,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -14,8 +15,8 @@ BEGIN
         BEGIN
             VALUE "FileDescription", "EZ SteamVR Desktop View"
             VALUE "ProductName", "EZ SteamVR Desktop View"
-            VALUE "FileVersion", "1.1.0"
-            VALUE "ProductVersion", "1.1.0"
+            VALUE "FileVersion", EZ_VERSION_STRING
+            VALUE "ProductVersion", EZ_VERSION_STRING
             VALUE "OriginalFilename", "EZSteamVRDesktop.exe"
         END
     END

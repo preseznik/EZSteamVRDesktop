@@ -3,6 +3,7 @@
 /build/
 /bin/
 /out/
+/dist/
 
 # Local tool and IDE state
 .vs/

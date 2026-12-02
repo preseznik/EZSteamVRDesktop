@@ -19,6 +19,7 @@ enum : int {
     kIdMonitor,
     kIdGames,
     kIdShortcutDefaults,
+    kIdUpdate,
     kIdBind = 110,                   // + action
     kIdClear = 120,                  // + action
     kIdMenuSettings = 201,
@@ -76,7 +77,7 @@ bool SettingsWindow::Create(Settings* settings, Shortcuts* shortcuts, Handler ha
     shortcuts_ = shortcuts;
     handler_ = std::move(handler);
 
-    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_BAR_CLASSES | ICC_STANDARD_CLASSES};
+    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_BAR_CLASSES | ICC_STANDARD_CLASSES | ICC_LINK_CLASS};
     InitCommonControlsEx(&icc);
 
     HINSTANCE inst = GetModuleHandleW(nullptr);
@@ -167,6 +168,9 @@ void SettingsWindow::Build() {
     }
     hint_ = make(L"STATIC", kHintIdle, 0, m, y + 2, w, 34, 0);
     y += 44;
+    updateText_ = make(WC_LINK, L"", 0, m, y + 6, w - 150, 20, 0);
+    updateButton_ = make(L"BUTTON", L"Check for updates", WS_TABSTOP | BS_PUSHBUTTON, m + w - 142, y, 142, 28, kIdUpdate);
+    y += 40;
     make(L"BUTTON", L"Reset to defaults", WS_TABSTOP | BS_PUSHBUTTON, m, y, half, 28, kIdReset);
     make(L"BUTTON", L"Close", WS_TABSTOP | BS_PUSHBUTTON, m + half + 8, y, half, 28, kIdClose);
     y += 28 + m;
@@ -207,6 +211,26 @@ void SettingsWindow::UpdateShortcutLabels() {
 }
 
 void SettingsWindow::SetHint(const std::wstring& text) { SetWindowTextW(hint_, text.c_str()); }
+
+void SettingsWindow::SetUpdate(const std::wstring& text, const std::wstring& button, bool enabled) {
+    if (!hwnd_) return;
+    SetWindowTextW(updateText_, text.c_str());
+    SetWindowTextW(updateButton_, button.c_str());
+    EnableWindow(updateButton_, enabled);
+}
+
+void SettingsWindow::Notify(const std::wstring& title, const std::wstring& text) {
+    if (!trayAdded_) return;
+    NOTIFYICONDATAW nid{sizeof nid};
+    nid.hWnd = hwnd_;
+    nid.uID = 1;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+    nid.hBalloonIcon = trayIcon_;
+    wcsncpy_s(nid.szInfoTitle, title.c_str(), _TRUNCATE);
+    wcsncpy_s(nid.szInfo, text.c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
 
 void SettingsWindow::StartCapture(int action) {
     if (!shortcuts_) return;
@@ -404,6 +428,9 @@ LRESULT SettingsWindow::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
         case kIdMenuSettings:
             Open();
             return 0;
+        case kIdUpdate:
+            handler_(UiCommand::Update);
+            return 0;
         case kIdMenuToggle:
             handler_(UiCommand::TogglePanel);
             return 0;
@@ -433,8 +460,20 @@ LRESULT SettingsWindow::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
 
+    case WM_NOTIFY: {
+        auto* nm = reinterpret_cast<NMHDR*>(lp);
+        if (nm->hwndFrom == updateText_ && (nm->code == NM_CLICK || nm->code == NM_RETURN)) {
+            const wchar_t* url = reinterpret_cast<NMLINK*>(lp)->item.szUrl;
+            if (wcsncmp(url, L"https://github.com/preseznik/EZSteamVRDesktop/", 46) == 0)
+                ShellExecuteW(hwnd_, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
+            return 0;
+        }
+        break;
+    }
+
     case kTrayMessage:
-        if (lp == WM_LBUTTONUP || lp == WM_LBUTTONDBLCLK) Open();
+        if (lp == NIN_BALLOONUSERCLICK) Open();
+        else if (lp == WM_LBUTTONUP || lp == WM_LBUTTONDBLCLK) Open();
         else if (lp == WM_RBUTTONUP || lp == WM_CONTEXTMENU) ShowTrayMenu();
         return 0;
 
