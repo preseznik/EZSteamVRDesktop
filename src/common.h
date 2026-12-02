@@ -4,7 +4,7 @@
 
 #include <string>
 
-// Panel layout and behaviour, stored in VRDesktopView.ini next to the exe.
+// Panel layout and behaviour, stored in EZSteamVRDesktopView.ini next to the exe.
 struct Settings {
     int monitor = -1;         // -1: primary monitor; 0..n: n-th monitor on the headset's GPU
     float distance = 1.2f;    // metres in front of the head

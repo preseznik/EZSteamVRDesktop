@@ -1,4 +1,4 @@
-// VRDesktopView: shows the Windows desktop as a SteamVR overlay panel while no VR game is running.
+// EZSteamVRDesktopView: shows the Windows desktop as a SteamVR overlay panel while no VR game is running.
 //
 // Capture: DXGI Desktop Duplication on the headset's GPU. Display: a world-locked OpenVR overlay
 // (works with the SteamVR dashboard disabled). The panel hides while a scene application (a game)
@@ -68,11 +68,11 @@ std::string Utf8(const std::wstring& w) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Settings (VRDesktopView.ini next to the exe, written with defaults on first run)
+// Settings (EZSteamVRDesktopView.ini next to the exe, written with defaults on first run)
 
 namespace {
 
-std::wstring IniPath() { return ExeDir() + L"\\VRDesktopView.ini"; }
+std::wstring IniPath() { return ExeDir() + L"\\EZSteamVRDesktopView.ini"; }
 
 float ReadFloat(const std::wstring& ini, const wchar_t* key, float def, float lo, float hi) {
     wchar_t buf[64];
@@ -119,9 +119,9 @@ Settings LoadSettings() {
 
 namespace {
 
-constexpr const char* kAppKey = "vrdesktopview.overlay";
-constexpr const char* kOverlayKey = "vrdesktopview.desktop";
-constexpr const char* kOverlayName = "VR Desktop View";
+constexpr const char* kAppKey = "ezsteamvrdesktopview.overlay";
+constexpr const char* kOverlayKey = "ezsteamvrdesktopview.desktop";
+constexpr const char* kOverlayName = "EZ SteamVR Desktop View";
 constexpr int kHotkeyToggle = 1;
 constexpr int kHotkeyRecenter = 2;
 constexpr int kHotkeySettings = 3;
@@ -129,9 +129,9 @@ constexpr int kHotkeySettings = 3;
 void OpenLog() {
     wchar_t local[MAX_PATH];
     if (!GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH)) return;
-    std::wstring dir = std::wstring(local) + L"\\VRDesktopView";
+    std::wstring dir = std::wstring(local) + L"\\EZSteamVRDesktopView";
     CreateDirectoryW(dir.c_str(), nullptr);
-    g_log = _wfsopen((dir + L"\\VRDesktopView.log").c_str(), L"w", _SH_DENYWR);  // readable while running
+    g_log = _wfsopen((dir + L"\\EZSteamVRDesktopView.log").c_str(), L"w", _SH_DENYWR);  // readable while running
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -434,7 +434,7 @@ void ApplyTransform(vr::VROverlayHandle_t overlay, const Anchor& a, const Settin
 
 void WaitForMessagesOrTimeout(DWORD ms) { MsgWaitForMultipleObjects(0, nullptr, FALSE, ms, QS_ALLINPUT); }
 
-std::wstring ManifestPath() { return ExeDir() + L"\\VRDesktopView.vrmanifest"; }
+std::wstring ManifestPath() { return ExeDir() + L"\\EZSteamVRDesktopView.vrmanifest"; }
 
 // Registers the manifest so SteamVR lists the overlay under its own name. SteamVR's own autolaunch
 // stays off: with the dashboard disabled SteamVR never runs it, so `--watch` starts the overlay.
@@ -670,7 +670,7 @@ void StopOtherInstances() {
 // --install: start the watcher at every Windows logon (and now). --uninstall: undo it.
 
 constexpr const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-constexpr const wchar_t* kRunValue = L"VRDesktopView";
+constexpr const wchar_t* kRunValue = L"EZSteamVRDesktopView";
 
 std::wstring ExePath() {
     wchar_t buf[MAX_PATH];
@@ -748,11 +748,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmdLine, int) {
     }
 
     // One copy at a time: the logon watcher, or a copy started by hand while SteamVR runs.
-    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\VRDesktopView");
+    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\EZSteamVRDesktopView");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
     OpenLog();
     bool watch = args.find(L"--watch") != std::wstring::npos;
-    Log("VRDesktopView starting%s", watch ? " (watching for SteamVR)" : "");
+    Log("EZSteamVRDesktopView starting%s", watch ? " (watching for SteamVR)" : "");
     int rc = 0;
     if (watch) {
         rc = Watch();

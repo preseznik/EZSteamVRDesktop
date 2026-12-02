@@ -10,7 +10,7 @@ enum class UiCommand {
     Monitor,          // monitor choice changed
     Recenter,         // place the panel in front of the head
     TogglePanel,      // show or hide the panel
-    Quit,             // stop VR Desktop View until next logon
+    Quit,             // stop EZ SteamVR Desktop View until next logon
 };
 
 // The settings window (always on top, so it shows on the panel while you adjust it) and the tray
@@ -37,6 +37,7 @@ private:
 
     HWND hwnd_ = nullptr;
     HFONT font_ = nullptr;
+    HICON trayIcon_ = nullptr;
     UINT dpi_ = 96;
     UINT taskbarCreated_ = 0;
     bool trayAdded_ = false;

@@ -1,4 +1,4 @@
-# VR Desktop View
+# EZ SteamVR Desktop View
 
 A small SteamVR overlay that shows your Windows desktop as a floating panel whenever no VR game is
 running, the way Virtual Desktop does. It is meant for SteamVR with the dashboard turned off
@@ -26,18 +26,18 @@ lands in `bin/`.
 ## Start it with SteamVR
 
 ```powershell
-bin\VRDesktopView.exe --install
+bin\EZSteamVRDesktopView.exe --install
 ```
 
 SteamVR's own "start with SteamVR" list is run by the dashboard, so it does nothing while the
 dashboard is disabled. `--install` therefore adds a Windows logon entry
-(`HKCU\...\CurrentVersion\Run\VRDesktopView`) that runs `VRDesktopView.exe --watch`, and starts it
+(`HKCU\...\CurrentVersion\Run\EZSteamVRDesktopView`) that runs `EZSteamVRDesktopView.exe --watch`, and starts it
 now. The watcher checks every two seconds for SteamVR, attaches the panel while SteamVR runs, and
 waits again after SteamVR closes. It never starts SteamVR and never keeps it running. If SteamVR is
 running, `--install` also adds the app to SteamVR's app list so it shows under its own name.
 
 `--uninstall` stops the watcher and removes the logon entry (and the SteamVR app list entry, if
-SteamVR is running). Running `bin\VRDesktopView.exe` with no options attaches once to a running
+SteamVR is running). Running `bin\EZSteamVRDesktopView.exe` with no options attaches once to a running
 SteamVR.
 
 `--install` and `--uninstall` stop the running watcher, so run `--uninstall` before rebuilding and
@@ -51,7 +51,7 @@ way SteamVR's recenter does, to check the panel follows.
 
 ## Settings window
 
-While SteamVR runs, VR Desktop View has a tray icon. Click it, or press Ctrl+Alt+Shift+S, to open the
+While SteamVR runs, EZ SteamVR Desktop View has a tray icon. Click it, or press Ctrl+Alt+Shift+S, to open the
 settings window. The window stays on top, so you see it on the panel itself and can adjust with the
 mouse while wearing the headset. Every change shows at once and is saved when you let go of a slider.
 
@@ -62,7 +62,9 @@ mouse while wearing the headset. Every change shows at once and is saved when yo
 - **Keep showing while a VR game runs**.
 - **Reset to defaults** (keeps the monitor choice).
 
-Right-click the tray icon for Recenter, Show / hide, and Quit (until the next logon).
+Closing the window only hides it: click the tray icon to bring it back. Right-click the tray icon
+for Recenter, Show / hide panel, and Quit. Quit stops the program until the next Windows logon; run
+`bin\EZSteamVRDesktopView.exe --install` to start it again sooner.
 
 ## Keys
 
@@ -74,7 +76,7 @@ Right-click the tray icon for Recenter, Show / hide, and Quit (until the next lo
 
 ## Settings file
 
-The settings window writes `bin\VRDesktopView.ini`. Edits made by hand apply the next time SteamVR
+The settings window writes `bin\EZSteamVRDesktopView.ini`. Edits made by hand apply the next time SteamVR
 starts.
 
 | Key | Default | Meaning |
@@ -88,7 +90,7 @@ starts.
 
 ## Log
 
-`%LOCALAPPDATA%\VRDesktopView\VRDesktopView.log`, rewritten on each start.
+`%LOCALAPPDATA%\EZSteamVRDesktopView\EZSteamVRDesktopView.log`, rewritten on each start.
 
 ## Limits
 

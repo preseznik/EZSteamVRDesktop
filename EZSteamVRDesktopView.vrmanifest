@@ -1,13 +1,13 @@
 {
   "applications": [
     {
-      "app_key": "vrdesktopview.overlay",
+      "app_key": "ezsteamvrdesktopview.overlay",
       "launch_type": "binary",
-      "binary_path_windows": "VRDesktopView.exe",
+      "binary_path_windows": "EZSteamVRDesktopView.exe",
       "is_dashboard_overlay": true,
       "strings": {
         "en_us": {
-          "name": "VR Desktop View",
+          "name": "EZ SteamVR Desktop View",
           "description": "Shows the Windows desktop while no VR game is running."
         }
       }

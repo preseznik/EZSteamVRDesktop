@@ -1,3 +1,12 @@
+# Fetched SDK and build output (tools/build.ps1 recreates them)
 /.deps/
 /build/
 /bin/
+/out/
+
+# Local tool and IDE state
+.vs/
+.vscode/
+*.user
+CMakeUserPresets.json
+*.log

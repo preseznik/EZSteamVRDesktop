@@ -7,8 +7,9 @@
 
 namespace {
 
-constexpr wchar_t kClass[] = L"VRDesktopViewSettings";
+constexpr wchar_t kClass[] = L"EZSteamVRDesktopViewSettings";
 constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr int kIconId = 1;  // app.rc
 
 enum : int {
     kIdFitCurve = 101,
@@ -62,14 +63,15 @@ bool SettingsWindow::Create(Settings* settings, Handler handler) {
         wc.lpfnWndProc = Proc;
         wc.hInstance = inst;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        LoadIconMetric(inst, MAKEINTRESOURCEW(kIconId), LIM_LARGE, &wc.hIcon);
+        LoadIconMetric(inst, MAKEINTRESOURCEW(kIconId), LIM_SMALL, &wc.hIconSm);
         wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
         wc.lpszClassName = kClass;
         if (!RegisterClassExW(&wc)) return false;
     }
 
     taskbarCreated_ = RegisterWindowMessageW(L"TaskbarCreated");
-    hwnd_ = CreateWindowExW(WS_EX_TOPMOST, kClass, L"VR Desktop View", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+    hwnd_ = CreateWindowExW(WS_EX_TOPMOST, kClass, L"EZ SteamVR Desktop View", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                             CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, nullptr, nullptr, inst, this);
     if (!hwnd_) return false;
     dpi_ = GetDpiForWindow(hwnd_);
@@ -90,6 +92,8 @@ void SettingsWindow::Destroy() {
     hwnd_ = nullptr;
     if (font_) DeleteObject(font_);
     font_ = nullptr;
+    if (trayIcon_) DestroyIcon(trayIcon_);
+    trayIcon_ = nullptr;
 }
 
 void SettingsWindow::Build() {
@@ -191,8 +195,9 @@ void SettingsWindow::AddTrayIcon() {
     nid.uID = 1;
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = kTrayMessage;
-    nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(nid.szTip, L"VR Desktop View");
+    if (!trayIcon_) LoadIconMetric(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kIconId), LIM_SMALL, &trayIcon_);
+    nid.hIcon = trayIcon_;
+    wcscpy_s(nid.szTip, L"EZ SteamVR Desktop View");
     trayAdded_ = Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 }
 
